@@ -110,4 +110,15 @@ describe("scoreTranscript", () => {
     expect(rewrite.length).toBeGreaterThan(25);
     expect(rewrite).toContain("tsvector");
   });
+
+  it("avoids dangling comma-conjunction-comma artifacts when stripping fillers", () => {
+    const standup = getScenarioById("standup-daily-status")!;
+    const rewrite = deterministicRewrite({
+      transcript: standup.sampleAnswer,
+      missedConcepts: [],
+      modelAnswer: standup.modelAnswer,
+    });
+    expect(rewrite).not.toMatch(/,\s*(and|but|so)\s*,/i);
+    expect(rewrite).not.toContain(",,");
+  });
 });

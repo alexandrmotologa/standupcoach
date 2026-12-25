@@ -92,6 +92,14 @@ body {
   flex-shrink: 0;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

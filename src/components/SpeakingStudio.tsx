@@ -307,7 +307,7 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
       <div
         role="tablist"
         aria-label="Scenario categories"
-        className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1"
       >
         {CATEGORIES.map((cat) => {
           const active = category === cat.id;

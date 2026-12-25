@@ -311,7 +311,9 @@ export function deterministicRewrite(params: {
     .replace(fillerRegex, "")
     .replace(/\s+,/g, ",")
     .replace(/,\s*,+/g, ",")
+    .replace(/,\s*(and|but|so|or)\s*,/gi, ", $1")
     .replace(/(^|[.!?]\s+)(?:so|well|and|but)\s*,\s*/gi, "$1")
+    .replace(/,\s*([.!?])/g, "$1")
     .replace(/\s{2,}/g, " ")
     .replace(/\(\s*\)/g, "")
     .trim();

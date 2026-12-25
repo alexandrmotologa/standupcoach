@@ -20,15 +20,18 @@ export function NavBar() {
       <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         <Link
           href="/"
+          aria-label="standupcoach home"
           className="nowrap-control flex items-center gap-2 text-ink hover:opacity-85 transition-opacity"
         >
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sage text-white shrink-0">
             <Mic className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </span>
-          <span className="font-serif text-lg font-medium tracking-tight">standupcoach</span>
+          <span className="hidden sm:inline font-serif text-lg font-medium tracking-tight">
+            standupcoach
+          </span>
         </Link>
 
-        <nav aria-label="Primary navigation" className="flex items-center gap-1 sm:gap-1.5">
+        <nav aria-label="Primary navigation" className="flex items-center gap-1 sm:gap-1.5 min-w-0">
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
@@ -37,7 +40,7 @@ export function NavBar() {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`nowrap-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`nowrap-control inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[13px] sm:text-sm font-medium transition-colors ${
                   active
                     ? "bg-surface-muted text-ink border border-hairline-strong"
                     : "text-ink-secondary hover:text-ink hover:bg-surface-muted/60 border border-transparent"

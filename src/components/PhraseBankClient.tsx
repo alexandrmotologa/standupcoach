@@ -227,20 +227,22 @@ export function PhraseBankClient() {
 
       {/* Compact counters */}
       <div className="grid grid-cols-3 gap-3">
-        <div className="studio-card p-4">
-          <p className="text-xs text-ink-secondary">Due today</p>
+        <div className="studio-card p-3.5 sm:p-4">
+          <p className="text-xs text-ink-secondary whitespace-nowrap">Due today</p>
           <p className="font-mono tabular-nums text-2xl font-semibold text-sage mt-0.5">
             {dueQueue.length}
           </p>
         </div>
-        <div className="studio-card p-4">
-          <p className="text-xs text-ink-secondary">Total saved</p>
+        <div className="studio-card p-3.5 sm:p-4">
+          <p className="text-xs text-ink-secondary whitespace-nowrap">Total saved</p>
           <p className="font-mono tabular-nums text-2xl font-semibold text-ink mt-0.5">
             {phrases.length}
           </p>
         </div>
-        <div className="studio-card p-4">
-          <p className="text-xs text-ink-secondary">Mastered (14d+)</p>
+        <div className="studio-card p-3.5 sm:p-4">
+          <p className="text-xs text-ink-secondary whitespace-nowrap">
+            Mastered<span className="hidden sm:inline"> (14d+)</span>
+          </p>
           <p className="font-mono tabular-nums text-2xl font-semibold text-teal mt-0.5">
             {masteredCount}
           </p>
