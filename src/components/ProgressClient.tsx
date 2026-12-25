@@ -131,9 +131,9 @@ function MiniTrendChart({
         })}
       </svg>
       <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-ink-secondary">
-        <span>{points[0].dateLabel}</span>
-        <span className="truncate">{displayed.label}</span>
-        <span>{points[points.length - 1].dateLabel}</span>
+        <span className="whitespace-nowrap shrink-0">{points[0].dateLabel}</span>
+        <span className="truncate min-w-0 text-center">{displayed.label}</span>
+        <span className="whitespace-nowrap shrink-0">{points[points.length - 1].dateLabel}</span>
       </div>
     </figure>
   );

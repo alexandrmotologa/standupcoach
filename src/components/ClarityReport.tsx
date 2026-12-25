@@ -70,7 +70,7 @@ export function ClarityReport({
   };
 
   return (
-    <section aria-label="Clarity report" className="studio-card p-5 sm:p-7 space-y-6">
+    <section aria-label="Clarity report" className="studio-card scroll-mt-20 p-5 sm:p-7 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-hairline pb-5">
         <div className="space-y-1">
           <h2 className="font-serif text-2xl font-medium tracking-tight text-ink">
