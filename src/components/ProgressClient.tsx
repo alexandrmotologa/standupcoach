@@ -5,11 +5,12 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Download, RotateCcw } from "lucide-react";
 import { useStudio } from "./StudioProvider";
 import { exportAttemptsToCsv } from "@/lib/csv";
-import { formatUtcDate } from "@/lib/sm2";
+import { formatLocalDate } from "@/lib/sm2";
 import { CATEGORY_LABELS } from "@/lib/types";
 
 interface TrendPoint {
   label: string;
+  dateLabel: string;
   value: number;
 }
 
@@ -28,6 +29,8 @@ function MiniTrendChart({
   minValue: number;
   maxValue: number;
 }) {
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
   if (points.length < 2) {
     return (
       <figure className="studio-inset p-4 space-y-2">
@@ -57,14 +60,14 @@ function MiniTrendChart({
     .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
     .join(" ");
 
-  const latest = points[points.length - 1];
+  const displayed = activeIdx !== null && coords[activeIdx] ? coords[activeIdx] : coords[coords.length - 1];
 
   return (
     <figure className="studio-inset p-4 space-y-2">
       <div className="flex items-baseline justify-between gap-2">
         <figcaption className="text-sm font-medium text-ink">{title}</figcaption>
         <span className="font-mono tabular-nums text-sm font-semibold text-ink">
-          {latest.value}
+          {displayed.value}
           {unit}
         </span>
       </div>
@@ -99,26 +102,56 @@ function MiniTrendChart({
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {coords.map((c, idx) => (
-          <circle key={`${c.label}-${idx}`} cx={c.x} cy={c.y} r="3.2" fill={color}>
-            <title>{`${c.label}: ${c.value}${unit}`}</title>
-          </circle>
-        ))}
+        {coords.map((c, idx) => {
+          const isSelected = activeIdx === idx;
+          return (
+            <circle
+              key={`${c.label}-${idx}`}
+              cx={c.x}
+              cy={c.y}
+              r={isSelected ? "5" : "3.6"}
+              fill={color}
+              stroke="#FFFFFF"
+              strokeWidth={isSelected ? "1.5" : "0"}
+              className="cursor-pointer outline-none"
+              role="button"
+              tabIndex={0}
+              aria-label={`${title} ${c.dateLabel}: ${c.value}${unit}`}
+              onClick={() => setActiveIdx(idx)}
+              onFocus={() => setActiveIdx(idx)}
+              onMouseEnter={() => setActiveIdx(idx)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setActiveIdx(idx);
+                }
+              }}
+            />
+          );
+        })}
       </svg>
-      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-ink-secondary">
-        <span>{points[0].label}</span>
-        <span>{latest.label}</span>
+      <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-ink-secondary">
+        <span>{points[0].dateLabel}</span>
+        <span className="truncate">{displayed.label}</span>
+        <span>{points[points.length - 1].dateLabel}</span>
       </div>
     </figure>
   );
 }
 
 export function ProgressClient() {
-  const { ready, attempts, streak, resetWorkspaceData, pushToast } = useStudio();
+  const { ready, storageMode, attempts, streak, resetWorkspaceData, pushToast } = useStudio();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(formatLocalDate());
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
-  const today = formatUtcDate(new Date());
+  const today = formatLocalDate();
+
+  const selectedDay = useMemo(
+    () => streak.days.find((d) => d.activityDate === selectedDate) ?? streak.days[streak.days.length - 1],
+    [selectedDate, streak.days]
+  );
 
   const averages = useMemo(() => {
     if (attempts.length === 0) {
@@ -139,16 +172,19 @@ export function ProgressClient() {
     [attempts]
   );
 
-  const scorePoints = recentChronological.map((a, idx) => ({
-    label: `#${idx + 1}`,
+  const scorePoints = recentChronological.map((a) => ({
+    label: a.scenarioTitle,
+    dateLabel: a.createdAt.slice(5, 10),
     value: a.overallScore,
   }));
-  const fillerPoints = recentChronological.map((a, idx) => ({
-    label: `#${idx + 1}`,
+  const fillerPoints = recentChronological.map((a) => ({
+    label: a.scenarioTitle,
+    dateLabel: a.createdAt.slice(5, 10),
     value: a.fillerRate,
   }));
-  const sentencePoints = recentChronological.map((a, idx) => ({
-    label: `#${idx + 1}`,
+  const sentencePoints = recentChronological.map((a) => ({
+    label: a.scenarioTitle,
+    dateLabel: a.createdAt.slice(5, 10),
     value: a.avgSentenceWords,
   }));
 
@@ -178,6 +214,13 @@ export function ProgressClient() {
     link.remove();
     URL.revokeObjectURL(url);
     pushToast("Exported attempt history as JSON.", "success");
+  };
+
+  const handleConfirmReset = async () => {
+    setResetting(true);
+    await resetWorkspaceData();
+    setResetting(false);
+    setConfirmReset(false);
   };
 
   if (!ready) {
@@ -251,7 +294,7 @@ export function ProgressClient() {
         </div>
       </div>
 
-      {/* 30-day streak grid */}
+      {/* 30-day streak grid (tap/focus accessible on mobile and keyboard) */}
       <section aria-label="30-day consistency calendar" className="studio-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -282,45 +325,54 @@ export function ProgressClient() {
                     : "bg-sage border-sage";
             const dayNum = day.activityDate.slice(-2);
             const textClass = day.completedCount >= 2 ? "text-white" : "text-ink-secondary";
-            const detail = `${day.activityDate}: ${day.completedCount}/3 steps (Shadow: ${
-              day.shadowDone ? "yes" : "no"
-            }, Speak: ${day.voiceDone ? "yes" : "no"}, Phrases: ${day.phrasesDone ? "yes" : "no"})`;
+            const isSelected = selectedDay?.activityDate === day.activityDate;
+            const detail = `${day.activityDate}: ${day.completedCount} of 3 steps`;
 
             return (
-              <div
+              <button
                 key={day.activityDate}
-                title={detail}
+                type="button"
+                aria-pressed={isSelected}
                 aria-label={detail}
-                className={`h-9 rounded-lg border flex items-center justify-center font-mono tabular-nums text-[11px] font-medium ${bgClass} ${textClass} ${
-                  day.isToday ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : ""
+                onClick={() => setSelectedDate(day.activityDate)}
+                className={`h-9 rounded-lg border flex items-center justify-center font-mono tabular-nums text-[11px] font-medium transition-shadow ${bgClass} ${textClass} ${
+                  isSelected
+                    ? "ring-2 ring-ink ring-offset-1 ring-offset-surface"
+                    : day.isToday
+                      ? "ring-1 ring-sage ring-offset-1 ring-offset-surface"
+                      : ""
                 }`}
               >
                 {dayNum}
-              </div>
+              </button>
             );
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-ink-secondary">
-          <span className="font-medium text-ink mr-1">Today:</span>
-          {[
-            { label: "Shadow audio", done: streak.today.shadowDone },
-            { label: "Spoken drill", done: streak.today.voiceDone },
-            { label: "Phrase review", done: streak.today.phrasesDone },
-          ].map((step) => (
-            <span
-              key={step.label}
-              className={`nowrap-control inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
-                step.done
-                  ? "bg-sage-tint border-sage-border text-sage"
-                  : "bg-surface border-hairline text-ink-secondary"
-              }`}
-            >
-              {step.done ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
-              {step.label}
+        {selectedDay ? (
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-ink-secondary">
+            <span className="font-mono tabular-nums font-medium text-ink mr-1">
+              {selectedDay.isToday ? "Today" : selectedDay.activityDate}:
             </span>
-          ))}
-        </div>
+            {[
+              { label: "Shadow audio", done: selectedDay.shadowDone },
+              { label: "Spoken drill", done: selectedDay.voiceDone },
+              { label: "Phrase review", done: selectedDay.phrasesDone },
+            ].map((step) => (
+              <span
+                key={step.label}
+                className={`nowrap-control inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
+                  step.done
+                    ? "bg-sage-tint border-sage-border text-sage"
+                    : "bg-surface border-hairline text-ink-secondary"
+                }`}
+              >
+                {step.done ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
+                {step.label}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       {/* Trend charts */}
@@ -367,16 +419,15 @@ export function ProgressClient() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  resetWorkspaceData();
-                  setConfirmReset(false);
-                }}
-                className="nowrap-control rounded-full bg-terracotta px-3 py-1 text-xs font-medium text-white"
+                disabled={resetting}
+                onClick={handleConfirmReset}
+                className="nowrap-control rounded-full bg-terracotta px-3 py-1 text-xs font-medium text-white disabled:opacity-60"
               >
-                Confirm reset
+                {resetting ? "Resetting..." : "Confirm reset"}
               </button>
               <button
                 type="button"
+                disabled={resetting}
                 onClick={() => setConfirmReset(false)}
                 className="nowrap-control rounded-full border border-hairline px-3 py-1 text-xs font-medium text-ink-secondary"
               >
@@ -390,7 +441,7 @@ export function ProgressClient() {
               className="nowrap-control inline-flex items-center gap-1 rounded-full border border-hairline px-3 py-1 text-xs font-medium text-ink-secondary hover:text-terracotta hover:border-terracotta-border"
             >
               <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
-              Reset local data
+              {storageMode === "supabase" ? "Reset workspace" : "Reset local data"}
             </button>
           )}
         </div>

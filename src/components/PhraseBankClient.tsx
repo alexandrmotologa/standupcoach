@@ -4,20 +4,24 @@ import { useMemo, useRef, useState } from "react";
 import {
   Check,
   Download,
+  Pencil,
   Plus,
   Search,
+  Sparkles,
   Square,
   Trash2,
   Upload,
   Volume2,
+  X,
 } from "lucide-react";
 import { useStudio } from "./StudioProvider";
 import { useSpeechSynthesis } from "@/hooks/useSpeech";
 import { exportPhrasesToMarkdown, MAX_MARKDOWN_BYTES } from "@/lib/markdown";
+import { SAMPLE_IMPORT_MARKDOWN } from "@/lib/seed_phrases";
 import {
   calculateNextSm2,
   formatIntervalLabel,
-  formatUtcDate,
+  formatLocalDate,
   getOverdueDays,
   isPhraseDue,
 } from "@/lib/sm2";
@@ -28,6 +32,7 @@ export function PhraseBankClient() {
     ready,
     phrases,
     addPhrase,
+    updatePhrase,
     reviewPhrase,
     deletePhrase,
     importMarkdownPhrases,
@@ -51,7 +56,12 @@ export function PhraseBankClient() {
   const [activeTag, setActiveTag] = useState("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const today = formatUtcDate(new Date());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraftText, setEditDraftText] = useState("");
+  const [editDraftTag, setEditDraftTag] = useState("general");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const today = formatLocalDate();
 
   const dueQueue = useMemo(
     () =>
@@ -105,6 +115,28 @@ export function PhraseBankClient() {
     setAdding(false);
   };
 
+  const handleStartEdit = (id: string, text: string, tag: string) => {
+    setConfirmDeleteId(null);
+    setEditingId(id);
+    setEditDraftText(text);
+    setEditDraftTag(tag);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId) return;
+    setSavingEdit(true);
+    const ok = await updatePhrase({
+      id: editingId,
+      phraseText: editDraftText,
+      contextTag: editDraftTag,
+    });
+    setSavingEdit(false);
+    if (ok) {
+      setEditingId(null);
+    }
+  };
+
   const handleRate = async (rating: Sm2Rating) => {
     if (!activeCard) return;
     tts.cancel();
@@ -146,6 +178,11 @@ export function PhraseBankClient() {
     setShowImportPanel(true);
     setImportSummary(null);
     e.target.value = "";
+  };
+
+  const handleLoadSampleMd = () => {
+    setImportText(SAMPLE_IMPORT_MARKDOWN);
+    setImportSummary("Loaded sample Markdown phrases. Click Import phrases to add them.");
   };
 
   const handleImportSubmit = async () => {
@@ -260,13 +297,23 @@ export function PhraseBankClient() {
                 <code className="font-mono bg-surface-muted px-1 rounded">[standup]</code>. Max 200 KB and 300 phrases.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="nowrap-control rounded-full border border-hairline-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted transition-colors"
-            >
-              Choose file
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleLoadSampleMd}
+                className="nowrap-control inline-flex items-center gap-1 rounded-full border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-sage shrink-0" aria-hidden="true" />
+                Load sample .md
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="nowrap-control rounded-full border border-hairline-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted transition-colors"
+              >
+                Choose file
+              </button>
+            </div>
           </div>
           <label htmlFor="markdown-import-input" className="sr-only">
             Markdown phrase bank content
@@ -391,7 +438,9 @@ export function PhraseBankClient() {
                 className="nowrap-control flex items-center justify-between rounded-xl border border-hairline-strong bg-surface px-4 py-3 text-sm font-medium text-ink hover:bg-surface-muted transition-colors active:scale-[0.98]"
               >
                 <span>Okay</span>
-                <span className="font-mono tabular-nums text-xs text-ink-secondary">{nextIntervals.okay}</span>
+                <span className="font-mono tabular-nums text-xs text-ink-secondary">
+                  {nextIntervals.okay}
+                </span>
               </button>
               <button
                 type="button"
@@ -461,7 +510,7 @@ export function PhraseBankClient() {
         </div>
       </form>
 
-      {/* Searchable full bank */}
+      {/* Searchable full bank with inline editing */}
       <section aria-label="Saved phrases" className="studio-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-ink">All phrases</h2>
@@ -484,7 +533,7 @@ export function PhraseBankClient() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {availableTags.map((tag) => (
             <button
               key={tag}
@@ -510,8 +559,73 @@ export function PhraseBankClient() {
             {filteredPhrases.map((item) => {
               const due = isPhraseDue(item, today);
               const confirming = confirmDeleteId === item.id;
+              const isEditing = editingId === item.id;
+              const excerpt = item.phraseText.slice(0, 48);
+
+              if (isEditing) {
+                return (
+                  <li key={item.id} className="py-3.5">
+                    <form onSubmit={handleSaveEdit} className="studio-inset p-3.5 space-y-2.5">
+                      <label htmlFor={`edit-phrase-${item.id}`} className="block text-xs font-medium text-ink-secondary">
+                        Edit phrase (keeps SM-2 review history)
+                      </label>
+                      <input
+                        id={`edit-phrase-${item.id}`}
+                        type="text"
+                        required
+                        minLength={4}
+                        maxLength={500}
+                        value={editDraftText}
+                        onChange={(e) => setEditDraftText(e.target.value)}
+                        className="w-full rounded-xl border border-hairline-strong bg-surface px-3 py-2 text-sm text-ink"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <label htmlFor={`edit-tag-${item.id}`} className="text-xs text-ink-secondary">
+                            Tag
+                          </label>
+                          <select
+                            id={`edit-tag-${item.id}`}
+                            value={editDraftTag}
+                            onChange={(e) => setEditDraftTag(e.target.value)}
+                            className="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-xs text-ink"
+                          >
+                            <option value="standup">standup</option>
+                            <option value="hr">hr</option>
+                            <option value="cto">cto</option>
+                            <option value="small-talk">small-talk</option>
+                            <option value="general">general</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="nowrap-control inline-flex items-center gap-1 rounded-full border border-hairline px-3 py-1 text-xs font-medium text-ink-secondary"
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingEdit}
+                            className="nowrap-control inline-flex items-center gap-1 rounded-full bg-sage px-3.5 py-1 text-xs font-medium text-white hover:bg-sage-hover disabled:opacity-60"
+                          >
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  </li>
+                );
+              }
+
               return (
-                <li key={item.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <li
+                  key={item.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
                   <div className="space-y-1 min-w-0">
                     <p className="text-[15px] leading-snug text-ink">{item.phraseText}</p>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
@@ -530,7 +644,7 @@ export function PhraseBankClient() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      aria-label={`Listen to phrase: ${item.phraseText.slice(0, 48)}`}
+                      aria-label={`Listen to phrase: ${excerpt}`}
                       onClick={() =>
                         tts.speakingId === item.id
                           ? tts.cancel()
@@ -543,6 +657,15 @@ export function PhraseBankClient() {
                       ) : (
                         <Volume2 className="h-4 w-4" aria-hidden="true" />
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={`Edit phrase: ${excerpt}`}
+                      onClick={() => handleStartEdit(item.id, item.phraseText, item.contextTag)}
+                      className="nowrap-control inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface text-ink-secondary hover:text-ink hover:bg-surface-muted"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
 
                     {confirming ? (
@@ -568,7 +691,7 @@ export function PhraseBankClient() {
                     ) : (
                       <button
                         type="button"
-                        aria-label={`Remove phrase: ${item.phraseText.slice(0, 48)}`}
+                        aria-label={`Remove phrase: ${excerpt}`}
                         onClick={() => setConfirmDeleteId(item.id)}
                         className="nowrap-control inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface text-ink-secondary hover:text-terracotta hover:border-terracotta-border"
                       >

@@ -70,14 +70,44 @@ export async function POST(request: Request) {
     updated_at: new Date().toISOString(),
   };
 
-  await supabaseRestFetch("standupcoach_daily_steps?on_conflict=workspace_id,activity_date", {
+  const result = await supabaseRestFetch("standupcoach_daily_steps?on_conflict=workspace_id,activity_date", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates" },
     body: JSON.stringify(row),
   });
 
+  if (result === null) {
+    return NextResponse.json({ error: "Failed to persist daily step." }, { status: 502 });
+  }
+
   return NextResponse.json({
     step: mapDailyStepRow(row),
     storage: "supabase",
   });
+}
+
+export async function DELETE(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const parsedWorkspace = uuidSchema.safeParse(searchParams.get("workspaceId"));
+  const scope = searchParams.get("scope");
+  if (!parsedWorkspace.success || scope !== "all") {
+    return NextResponse.json(
+      { error: "Valid workspaceId UUID and scope=all are required." },
+      { status: 400 }
+    );
+  }
+
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ deleted: true, storage: "local" });
+  }
+
+  const result = await supabaseRestFetch(
+    `standupcoach_daily_steps?workspace_id=eq.${encodeURIComponent(parsedWorkspace.data)}`,
+    { method: "DELETE" }
+  );
+  if (result === null) {
+    return NextResponse.json({ error: "Failed to clear cloud daily steps." }, { status: 502 });
+  }
+
+  return NextResponse.json({ deleted: true, storage: "supabase" });
 }

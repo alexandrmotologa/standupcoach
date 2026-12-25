@@ -11,7 +11,7 @@
 ### 1.1 Real-World User Problem
 Many technically strong engineers in Europe and Latin America pass written specs, coding tests, and architecture reviews, yet lose remote roles on **live spoken English calls** because:
 1. **Passive Reading ≠ Spoken Reflex:** Traditional grammar apps drill isolated vocabulary rather than speaking short, clear 10 to 16 word engineering sentences under real standup/interview pressure.
-2. **No Feedback on Clarity & Filler Density:** Speakers rarely notice excessive fillers (`"uh"`, `"um"`, `"like"`, `"actually"`, `"basically"`), overly long run-on sentences (`> 28` words), or missing key technical anchor terms when explaining their architecture.
+2. **No Feedback on Clarity & Filler Density:** Speakers rarely notice excessive fillers (`"uh"`, `"um"`, `"like"`, `"actually"`, `"basically"`), overly long run-on sentences (`> 20` words), or missing key technical anchor terms when explaining their architecture.
 3. **Phrases Get Forgotten After One Call:** Corrections from ad-hoc chat sessions disappear instead of cycling back into spaced-repetition mock prompts.
 
 ### 1.2 Ecosystem Positioning Across Related Public Repositories (`0% Overlap`)
@@ -103,7 +103,7 @@ Calculated transparently in TypeScript on every answer without requiring any ext
 Each saved complete sentence stores `{ease_factor, interval_days, repetitions, next_review_date}`:
 - Rating **`Stuck` (`q = 1`):** resets `repetitions = 0`, `interval_days = 1`, reduces `ease_factor`.
 - Rating **`Okay` (`q = 3`):** advances `1d -> 3d -> round(interval * ease_factor)`.
-- Rating **`Automatic` (`q = 5`):** advances faster (`1d -> 6d -> round(interval * ease_factor * 1.15)`).
+- Rating **`Automatic` (`q = 5`):** advances faster (`4d -> 6d -> round(interval * ease_factor * 1.15)`), clearly differentiating mastered phrases from `Okay` (`1d`) and `Stuck` (`1d`) on the first review.
 
 ### 3.3 Privacy-First Audio Handling
 - Uses the browser's built-in **Web Speech API** (`SpeechRecognition`) exclusively for live text transcription; **raw microphone audio is never recorded or uploaded to any server**.

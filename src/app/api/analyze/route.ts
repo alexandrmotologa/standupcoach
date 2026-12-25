@@ -38,14 +38,17 @@ export async function POST(request: Request) {
     );
   }
 
-  let scenario = getScenarioById(scenarioId);
-  if (!scenario && isSupabaseConfigured()) {
+  let scenario = null;
+  if (isSupabaseConfigured()) {
     const rows = await supabaseRestFetch<DbScenarioRow[]>(
       `standupcoach_scenarios?select=*&id=eq.${encodeURIComponent(scenarioId)}&limit=1`
     );
     if (rows && rows[0]) {
       scenario = mapScenarioRow(rows[0]);
     }
+  }
+  if (!scenario) {
+    scenario = getScenarioById(scenarioId) ?? null;
   }
 
   if (!scenario) {

@@ -36,9 +36,10 @@ describe("SM-2 spaced repetition", () => {
     expect(third.repetitions).toBe(3);
   });
 
-  it("advances automatic rating faster (1d -> 6d -> * 1.15)", () => {
+  it("advances automatic rating faster (4d -> 6d -> * 1.15) to differentiate from okay/stuck", () => {
     const first = calculateNextSm2(createInitialSm2State(today), "automatic", today);
-    expect(first.intervalDays).toBe(1);
+    expect(first.intervalDays).toBe(4);
+    expect(first.nextReviewDate).toBe("2026-12-29");
 
     const second = calculateNextSm2(first, "automatic", first.nextReviewDate);
     expect(second.intervalDays).toBe(6);

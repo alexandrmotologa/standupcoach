@@ -1,5 +1,6 @@
 "use client";
 
+import { LONG_SENTENCE_WORD_LIMIT } from "@/lib/scorer";
 import type { FillerHit, SentenceDetail } from "@/lib/types";
 
 interface HighlightedTranscriptProps {
@@ -51,8 +52,8 @@ export function HighlightedTranscript({
         <div className="rounded-xl border border-terracotta-border bg-terracotta-tint px-4 py-3 text-sm text-ink space-y-1.5">
           <p className="font-medium text-terracotta">
             {longSentences.length === 1
-              ? "1 long sentence flagged (over 22 words):"
-              : `${longSentences.length} long sentences flagged (over 22 words):`}
+              ? `1 long sentence flagged (over ${LONG_SENTENCE_WORD_LIMIT} words):`
+              : `${longSentences.length} long sentences flagged (over ${LONG_SENTENCE_WORD_LIMIT} words):`}
           </p>
           <ul className="space-y-1 text-ink-secondary">
             {longSentences.map((sentence) => (

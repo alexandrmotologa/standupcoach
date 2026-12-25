@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { stripJsonCodeFence } from "@/lib/ai_rewrite";
 import { getScenarioById } from "@/lib/scenarios";
 import {
   deterministicRewrite,
   detectFillers,
+  LONG_SENTENCE_WORD_LIMIT,
   scoreTranscript,
   splitSentences,
   tokenizeWords,
@@ -120,5 +122,23 @@ describe("scoreTranscript", () => {
     });
     expect(rewrite).not.toMatch(/,\s*(and|but|so)\s*,/i);
     expect(rewrite).not.toContain(",,");
+  });
+
+  it("uses unified 20-word long sentence limit and preserves multi-sentence points", () => {
+    expect(LONG_SENTENCE_WORD_LIMIT).toBe(20);
+    const fourSentences =
+      "Yesterday I fixed the staging timeout issue. Today I will add retry backoff tests. Monitoring alerts are enabled now. I have no blockers waiting on others.";
+    const rewrite = deterministicRewrite({
+      transcript: fourSentences,
+      missedConcepts: [],
+      modelAnswer: "",
+    });
+    expect(rewrite).toContain("Monitoring alerts are enabled now.");
+    expect(rewrite).toContain("no blockers waiting on others.");
+  });
+
+  it("strips markdown code fences from AI JSON payloads", () => {
+    const fenced = "```json\n{\"rewriteText\":\"Clear short answer.\"}\n```";
+    expect(stripJsonCodeFence(fenced)).toBe("{\"rewriteText\":\"Clear short answer.\"}");
   });
 });

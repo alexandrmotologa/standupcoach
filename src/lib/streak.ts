@@ -1,4 +1,4 @@
-import { addUtcDays, formatUtcDate } from "./sm2";
+import { addUtcDays, formatLocalDate } from "./sm2";
 import type { DailyStepRecord, StreakSummary } from "./types";
 
 export function emptyDailyStep(activityDate: string): DailyStepRecord {
@@ -16,7 +16,7 @@ export function countStepsDone(step: DailyStepRecord): number {
 
 export function computeStreakSummary(
   records: DailyStepRecord[],
-  todayStr: string = formatUtcDate(new Date())
+  todayStr: string = formatLocalDate()
 ): StreakSummary {
   const map = new Map<string, DailyStepRecord>();
   for (const rec of records) {

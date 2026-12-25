@@ -51,6 +51,11 @@ function getSpeechSynthesisSnapshot(): boolean {
   return "speechSynthesis" in window;
 }
 
+export interface StopRecordingResult {
+  durationSeconds: number;
+  finalTranscript: string;
+}
+
 export function useSpeechRecognition(options: {
   onTranscriptUpdate: (finalText: string, interimText: string) => void;
 }) {
@@ -66,7 +71,9 @@ export function useSpeechRecognition(options: {
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef<number | null>(null);
+  const baseElapsedRef = useRef<number>(0);
   const finalBufferRef = useRef<string>("");
+  const interimBufferRef = useRef<string>("");
   const keepRecordingRef = useRef<boolean>(false);
   const onUpdateRef = useRef(options.onTranscriptUpdate);
 
@@ -88,7 +95,7 @@ export function useSpeechRecognition(options: {
     };
   }, []);
 
-  const stop = useCallback(() => {
+  const stop = useCallback((): StopRecordingResult => {
     keepRecordingRef.current = false;
     setIsRecording(false);
     if (timerRef.current) {
@@ -103,17 +110,32 @@ export function useSpeechRecognition(options: {
       }
       recognitionRef.current = null;
     }
+
+    const merged = [finalBufferRef.current, interimBufferRef.current]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    finalBufferRef.current = merged;
+    interimBufferRef.current = "";
+
+    let total = baseElapsedRef.current;
     if (startedAtRef.current !== null) {
-      const total = Math.max(0, (Date.now() - startedAtRef.current) / 1000);
-      setElapsedSeconds(Number(total.toFixed(1)));
+      total = baseElapsedRef.current + Math.max(0, (Date.now() - startedAtRef.current) / 1000);
       startedAtRef.current = null;
-      return total;
     }
-    return elapsedSeconds;
-  }, [elapsedSeconds]);
+    const rounded = Number(total.toFixed(1));
+    baseElapsedRef.current = rounded;
+    setElapsedSeconds(rounded);
+
+    return {
+      durationSeconds: rounded,
+      finalTranscript: merged,
+    };
+  }, []);
 
   const start = useCallback(
-    (seedText: string) => {
+    (seedText: string, accumulatedSeconds = 0) => {
       const win = window as WindowWithSpeech;
       const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
       if (!Ctor) {
@@ -125,7 +147,9 @@ export function useSpeechRecognition(options: {
 
       setErrorMessage(null);
       finalBufferRef.current = seedText.trim();
-      setElapsedSeconds(0);
+      interimBufferRef.current = "";
+      baseElapsedRef.current = Math.max(0, accumulatedSeconds);
+      setElapsedSeconds(Number(baseElapsedRef.current.toFixed(1)));
       startedAtRef.current = Date.now();
       keepRecordingRef.current = true;
       setIsRecording(true);
@@ -150,7 +174,8 @@ export function useSpeechRecognition(options: {
         if (finalizedDelta.trim()) {
           finalBufferRef.current = `${finalBufferRef.current} ${finalizedDelta.trim()}`.trim();
         }
-        onUpdateRef.current(finalBufferRef.current, interim.trim());
+        interimBufferRef.current = interim.trim();
+        onUpdateRef.current(finalBufferRef.current, interimBufferRef.current);
       };
 
       recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
@@ -190,7 +215,8 @@ export function useSpeechRecognition(options: {
       if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => {
         if (startedAtRef.current !== null) {
-          setElapsedSeconds(Number(((Date.now() - startedAtRef.current) / 1000).toFixed(1)));
+          const total = baseElapsedRef.current + (Date.now() - startedAtRef.current) / 1000;
+          setElapsedSeconds(Number(total.toFixed(1)));
         }
       }, 250);
 
@@ -207,6 +233,10 @@ export function useSpeechRecognition(options: {
   );
 
   const resetTimer = useCallback(() => {
+    baseElapsedRef.current = 0;
+    startedAtRef.current = null;
+    finalBufferRef.current = "";
+    interimBufferRef.current = "";
     setElapsedSeconds(0);
     setErrorMessage(null);
   }, []);

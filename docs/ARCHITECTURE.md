@@ -21,8 +21,10 @@
 - Transcript length is capped at 3,000 characters; Markdown imports are capped at 200 KB and 300 phrases.
 - Markdown phrase banks are parsed as plain text lines and rendered strictly as React text nodes with zero HTML injection or `dangerouslySetInnerHTML`.
 - All Supabase tables enforce Row-Level Security gated by a SHA-256 hashed server header (`x-standupcoach-server-secret`) stored in the unexposed `standupcoach_internal` schema. No `service_role` key is required.
+- Anonymous workspace IDs stored in browser `localStorage` isolate practice data per browser without requiring login. This is workspace isolation for self-practice rather than full multi-user account authentication.
+- `POST /api/attempts` recomputes clarity scores server-side from `transcript`, `durationSeconds`, and the scenario definition instead of trusting client-submitted totals.
+- Response headers set `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Permissions-Policy: microphone=(self)`.
 - CSV export neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`, tab, carriage return).
-- Response headers set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Permissions-Policy: microphone=(self)`.
 - All scoring metrics are labeled as deterministic clarity heuristics rather than official CEFR certification scores.
 
 ## SM-2 scheduling
@@ -31,9 +33,9 @@ Each saved phrase stores `{ easeFactor, intervalDays, repetitions, nextReviewDat
 
 - `Stuck` (quality 1): resets `repetitions` to 0, sets `intervalDays` to 1, lowers `easeFactor` (floor 1.30).
 - `Okay` (quality 3): schedules 1 day, then 3 days, then `round(intervalDays * easeFactor)`.
-- `Automatic` (quality 5): schedules 1 day, then 6 days, then `round(intervalDays * easeFactor * 1.15)`.
+- `Automatic` (quality 5): schedules 4 days on the first review, then 6 days, then `round(intervalDays * easeFactor * 1.15)`.
 
-All `nextReviewDate` values use `YYYY-MM-DD`.
+All `nextReviewDate` and daily streak dates use the user's local `YYYY-MM-DD` calendar date on the client.
 
 ## Storage tables
 

@@ -14,22 +14,10 @@ export const analyzeRequestSchema = z.object({
 export const createAttemptSchema = z.object({
   workspaceId: uuidSchema,
   scenarioId: z.string().min(1).max(120),
-  scenarioTitle: z.string().min(1).max(180),
-  category: z.enum(["standup", "hr", "cto", "small_talk"]),
   transcript: z.string().trim().min(1).max(MAX_TRANSCRIPT_CHARS),
-  durationSeconds: z.number().finite().min(0).max(1800).nullable(),
-  wpm: z.number().int().min(0).max(600).nullable(),
-  wordCount: z.number().int().min(1).max(2000),
-  fillerCount: z.number().int().min(0).max(500),
-  fillerRate: z.number().finite().min(0).max(100),
-  avgSentenceWords: z.number().finite().min(0).max(500),
-  sentenceCount: z.number().int().min(1).max(500),
-  coveragePct: z.number().finite().min(0).max(100),
-  overallScore: z.number().int().min(0).max(100),
-  matchedConcepts: z.array(z.string().max(120)).max(30),
-  missedConcepts: z.array(z.string().max(120)).max(30),
-  rewriteText: z.string().max(1500),
-  rewriteEngine: z.enum(["deterministic", "ai"]),
+  durationSeconds: z.number().finite().min(0).max(1800).nullable().optional(),
+  rewriteText: z.string().max(1500).optional(),
+  rewriteEngine: z.enum(["deterministic", "ai"]).optional(),
 });
 
 export const createPhraseSchema = z.object({
@@ -37,17 +25,28 @@ export const createPhraseSchema = z.object({
   phraseText: z.string().trim().min(4).max(MAX_PHRASE_LENGTH),
   contextTag: z.string().trim().min(1).max(32).default("general"),
   sourceScenarioId: z.string().max(120).nullable().optional(),
+  nextReviewDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const reviewPhraseSchema = z.object({
   workspaceId: uuidSchema,
   id: uuidSchema,
   rating: z.enum(["stuck", "okay", "automatic"]),
+  todayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+export const updatePhraseSchema = z.object({
+  workspaceId: uuidSchema,
+  id: uuidSchema,
+  phraseText: z.string().trim().min(4).max(MAX_PHRASE_LENGTH),
+  contextTag: z.string().trim().min(1).max(32),
 });
 
 export const importMarkdownSchema = z.object({
   workspaceId: uuidSchema,
   markdown: z.string().min(1).max(MAX_MARKDOWN_BYTES),
+  existingTexts: z.array(z.string().max(MAX_PHRASE_LENGTH)).max(600).optional(),
+  todayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const updateDailyStepSchema = z.object({

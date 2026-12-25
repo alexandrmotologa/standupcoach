@@ -7,7 +7,7 @@ const ABBREVIATIONS = new Set(["e.g.", "i.e.", "vs.", "dr.", "mr.", "mrs.", "ms.
 
 export const MIN_WORDS_FOR_SCORING = 5;
 export const MAX_TRANSCRIPT_CHARS = 3000;
-export const LONG_SENTENCE_WORD_LIMIT = 22;
+export const LONG_SENTENCE_WORD_LIMIT = 20;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -239,9 +239,9 @@ export function scoreTranscript(params: {
 
   // Actionable coaching tips
   const coachingTips: string[] = [];
-  if (longSentenceCount > 0 || avgSentenceWords > 20) {
+  if (longSentenceCount > 0 || avgSentenceWords > LONG_SENTENCE_WORD_LIMIT) {
     coachingTips.push(
-      `Average sentence length is ${avgSentenceWords} words. Split sentences past 20 words at conjunctions like "and" or "because" for clearer delivery.`
+      `Average sentence length is ${avgSentenceWords} words. Split sentences past ${LONG_SENTENCE_WORD_LIMIT} words at conjunctions like "and" or "because" for clearer delivery.`
     );
   } else if (avgSentenceWords < 9) {
     coachingTips.push(
@@ -353,8 +353,8 @@ export function deterministicRewrite(params: {
     return params.modelAnswer;
   }
 
-  // Keep rewrite concise (up to 3 short sentences, adding a model cue if concepts were missed)
-  const kept = normalizedSentences.slice(0, params.missedConcepts.length > 0 ? 2 : 3);
+  // Keep up to 6 concise sentences so thorough multi-point answers are never silently truncated.
+  const kept = normalizedSentences.slice(0, 6);
   if (params.missedConcepts.length > 0) {
     const cue = params.missedConcepts[0].tip.replace(/\.$/, "");
     kept.push(`${cue}.`);

@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Mic,
   RotateCcw,
   Sparkles,
   Square,
   Volume2,
 } from "lucide-react";
-import { ClarityReport } from "./ClarityReport";
+import { ClarityReport, type PreviousScoreSnapshot } from "./ClarityReport";
 import { useStudio } from "./StudioProvider";
 import { useSpeechRecognition, useSpeechSynthesis } from "@/hooks/useSpeech";
 import { MAX_TRANSCRIPT_CHARS, tokenizeWords } from "@/lib/scorer";
@@ -43,15 +45,20 @@ function formatTimer(seconds: number): string {
 
 export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
   const { workspaceId, saveAttempt, addPhrase, markDailyStep, streak, pushToast } = useStudio();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [category, setCategory] = useState<ScenarioCategory | "all">("all");
   const [scenarioId, setScenarioId] = useState<string>(initialScenarios[0]?.id ?? "");
   const [transcript, setTranscript] = useState("");
   const [interimText, setInterimText] = useState("");
-  const [manualDuration, setManualDuration] = useState<number | null>(null);
+  const [recordedDuration, setRecordedDuration] = useState<number | null>(null);
+  const [showHints, setShowHints] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
+  const [previousScoreMap, setPreviousScoreMap] = useState<Record<string, PreviousScoreSnapshot>>(
+    {}
+  );
   const [savedRewriteText, setSavedRewriteText] = useState<string | null>(null);
   const [savingPhrase, setSavingPhrase] = useState(false);
 
@@ -80,7 +87,7 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
 
   const combinedText = interimText ? `${transcript} ${interimText}`.trim() : transcript;
   const wordCount = useMemo(() => tokenizeWords(combinedText).length, [combinedText]);
-  const liveDuration = mic.isRecording ? mic.elapsedSeconds : manualDuration;
+  const liveDuration = mic.isRecording ? mic.elapsedSeconds : recordedDuration;
   const liveWpm =
     liveDuration !== null && liveDuration >= 5 ? Math.round((wordCount / liveDuration) * 60) : null;
 
@@ -93,10 +100,11 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
       setScenarioId(next.id);
       setTranscript("");
       setInterimText("");
-      setManualDuration(null);
+      setRecordedDuration(null);
       setAnalysis(null);
       setAnalyzeError(null);
       setSavedRewriteText(null);
+      setShowHints(false);
       mic.resetTimer();
     },
     [mic, tts]
@@ -121,14 +129,10 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
 
   const handleToggleRecording = () => {
     if (mic.isRecording) {
-      const total = mic.stop();
-      setInterimText((prev) => {
-        if (prev.trim()) {
-          setTranscript((curr) => `${curr} ${prev.trim()}`.trim());
-        }
-        return "";
-      });
-      setManualDuration(Number(total.toFixed(1)));
+      const result = mic.stop();
+      setInterimText("");
+      setTranscript(result.finalTranscript);
+      setRecordedDuration(result.durationSeconds);
       return;
     }
 
@@ -136,17 +140,19 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
     setAnalysis(null);
     setAnalyzeError(null);
     setSavedRewriteText(null);
-    mic.start(transcript);
+    // Accumulate elapsed speaking time when continuing the same spoken answer.
+    mic.start(transcript, recordedDuration ?? 0);
   };
 
   const handleLoadSample = () => {
     if (mic.isRecording) {
       mic.stop();
     }
+    mic.resetTimer();
     setInterimText("");
     setTranscript(activeScenario.sampleAnswer);
     const approxWords = tokenizeWords(activeScenario.sampleAnswer).length;
-    setManualDuration(Number(((approxWords / 132) * 60).toFixed(1)));
+    setRecordedDuration(Number(((approxWords / 132) * 60).toFixed(1)));
     setAnalysis(null);
     setAnalyzeError(null);
     setSavedRewriteText(null);
@@ -159,11 +165,27 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
     }
     setTranscript("");
     setInterimText("");
-    setManualDuration(null);
+    setRecordedDuration(null);
     setAnalysis(null);
     setAnalyzeError(null);
     setSavedRewriteText(null);
     mic.resetTimer();
+  };
+
+  const handleTryAgain = () => {
+    if (analysis) {
+      setPreviousScoreMap((prev) => ({
+        ...prev,
+        [activeScenario.id]: {
+          overallScore: analysis.score.overallScore,
+          fillerRate: analysis.score.fillerRate,
+          avgSentenceWords: analysis.score.avgSentenceWords,
+        },
+      }));
+    }
+    handleClear();
+    textareaRef.current?.focus();
+    pushToast("Previous score saved for retry comparison.", "info");
   };
 
   const handleSpeak = (id: string, text: string, rate: 0.85 | 1.0) => {
@@ -176,12 +198,18 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
   };
 
   const handleAnalyze = async () => {
+    let finalTranscript = combinedText.trim();
+    let durationCandidate = liveDuration;
+
     if (mic.isRecording) {
-      const total = mic.stop();
-      setManualDuration(Number(total.toFixed(1)));
+      const stopped = mic.stop();
+      setInterimText("");
+      setTranscript(stopped.finalTranscript);
+      setRecordedDuration(stopped.durationSeconds);
+      finalTranscript = stopped.finalTranscript.trim();
+      durationCandidate = stopped.durationSeconds;
     }
 
-    const finalTranscript = combinedText.trim();
     if (!finalTranscript) {
       setAnalyzeError("Record your answer or enter text before analyzing.");
       return;
@@ -192,7 +220,9 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
     setSavedRewriteText(null);
 
     const durationToSend =
-      liveDuration !== null && liveDuration >= 5 ? Number(liveDuration.toFixed(1)) : null;
+      durationCandidate !== null && durationCandidate >= 5
+        ? Number(durationCandidate.toFixed(1))
+        : null;
 
     try {
       const res = await fetch("/api/analyze", {
@@ -340,9 +370,7 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
             <span className="nowrap-control rounded-full border border-hairline bg-surface px-2 py-0.5 text-xs font-mono font-medium text-ink-secondary">
               {activeScenario.level}
             </span>
-            <span className="text-sm font-medium text-ink-secondary">
-              {activeScenario.title}
-            </span>
+            <span className="text-sm font-medium text-ink-secondary">{activeScenario.title}</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -372,7 +400,7 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
           {activeScenario.promptText}
         </blockquote>
 
-        {/* Read-aloud controls + scenario selector */}
+        {/* Read-aloud controls, hints toggle + scenario selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-hairline">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -407,6 +435,19 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
               )}
               {tts.speakingId === "prompt-normal" ? "Stop" : "Listen 1.0x"}
             </button>
+            <button
+              type="button"
+              aria-expanded={showHints}
+              onClick={() => setShowHints((prev) => !prev)}
+              className="nowrap-control inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-muted transition-colors"
+            >
+              {showHints ? (
+                <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              {showHints ? "Hide hints" : "Target hints"}
+            </button>
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
@@ -430,6 +471,22 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
             </select>
           </div>
         </div>
+
+        {/* Optional target concept hints */}
+        {showHints ? (
+          <div className="rounded-xl border border-hairline bg-surface-muted/60 px-4 py-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink-secondary mr-1">Cover these points:</span>
+            {activeScenario.targetConcepts.map((concept) => (
+              <span
+                key={concept.id}
+                title={concept.tip}
+                className="nowrap-control rounded-full border border-hairline-strong bg-surface px-2.5 py-0.5 text-xs font-medium text-ink"
+              >
+                {concept.label}
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         {/* Microphone trigger + live telemetry */}
         <div className="studio-inset p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -516,6 +573,7 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
           </div>
 
           <textarea
+            ref={textareaRef}
             id="spoken-transcript"
             rows={5}
             maxLength={MAX_TRANSCRIPT_CHARS}
@@ -523,6 +581,11 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
             onChange={(e) => {
               setInterimText("");
               setTranscript(e.target.value);
+              // Clear stale recorded/sample duration so pasted/edited text never displays a fake WPM.
+              if (recordedDuration !== null) {
+                setRecordedDuration(null);
+                mic.resetTimer();
+              }
               if (analysis) setAnalysis(null);
               if (analyzeError) setAnalyzeError(null);
             }}
@@ -558,12 +621,14 @@ export function SpeakingStudio({ initialScenarios }: SpeakingStudioProps) {
         <ClarityReport
           transcript={combinedText.trim()}
           analysis={analysis}
+          previousScore={previousScoreMap[activeScenario.id] ?? null}
           isSavedToBank={savedRewriteText === analysis.rewriteText}
           isSaving={savingPhrase}
           speakingId={tts.speakingId}
           onSaveRewrite={handleSaveRewrite}
           onSpeak={handleSpeak}
           onStopSpeaking={tts.cancel}
+          onTryAgain={handleTryAgain}
           onNextScenario={() => handleStepScenario(1)}
         />
       ) : null}

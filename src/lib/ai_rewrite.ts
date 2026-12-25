@@ -6,6 +6,26 @@ const aiRewritePayloadSchema = z.object({
   rewriteText: z.string().min(10).max(700),
 });
 
+function normalizeAiBaseUrl(raw?: string): string | null {
+  const trimmed = (raw?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+  try {
+    const parsed = new URL(trimmed);
+    const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol === "https:" || (parsed.protocol === "http:" && isLocal)) {
+      return parsed.toString().replace(/\/+$/, "");
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function stripJsonCodeFence(content: string): string {
+  const trimmed = content.trim();
+  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenceMatch ? fenceMatch[1].trim() : trimmed;
+}
+
 export interface RewriteResult {
   rewriteText: string;
   rewriteEngine: RewriteEngine;
@@ -28,14 +48,10 @@ export async function generateConciseRewrite(params: {
   });
 
   const apiKey = process.env.AI_API_KEY?.trim();
-  if (!params.allowAi || !apiKey) {
+  const baseUrl = normalizeAiBaseUrl(process.env.AI_API_BASE_URL);
+  if (!params.allowAi || !apiKey || !baseUrl) {
     return fallback();
   }
-
-  const baseUrl = (process.env.AI_API_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
-    /\/+$/,
-    ""
-  );
   const model = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
 
   const missedSummary =
@@ -88,7 +104,7 @@ export async function generateConciseRewrite(params: {
       return fallback();
     }
 
-    const parsed = aiRewritePayloadSchema.safeParse(JSON.parse(content));
+    const parsed = aiRewritePayloadSchema.safeParse(JSON.parse(stripJsonCodeFence(content)));
     if (!parsed.success) {
       return fallback();
     }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { POST as analyzePost } from "@/app/api/analyze/route";
+import { POST as attemptsPost } from "@/app/api/attempts/route";
 import { GET as scenariosGet } from "@/app/api/scenarios/route";
 import { getScenarioById } from "@/lib/scenarios";
+import { buildSeedPhrases } from "@/lib/seed_phrases";
 
 describe("API routes", () => {
   it("lists seeded scenarios and filters by category", async () => {
@@ -55,5 +57,39 @@ describe("API routes", () => {
     expect(json.score.fillerCount).toBeGreaterThanOrEqual(4);
     expect(json.rewriteEngine).toBe("deterministic");
     expect(json.rewriteText.length).toBeGreaterThan(20);
+  });
+
+  it("recomputes attempt scores server-side instead of trusting spoofed client values", async () => {
+    const res = await attemptsPost(
+      new Request("http://localhost:3000/api/attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: "11111111-1111-4111-8111-111111111111",
+          scenarioId: "cto-hybrid-rag",
+          transcript: "um like I basically do not remember the specific database architecture terms here right now",
+          durationSeconds: 15,
+          overallScore: 100,
+          fillerCount: 0,
+        }),
+      })
+    );
+    expect(res.status).toBe(201);
+    const json = (await res.json()) as {
+      attempt: { overallScore: number; fillerCount: number; coveragePct: number };
+    };
+    expect(json.attempt.overallScore).toBeLessThan(60);
+    expect(json.attempt.fillerCount).toBeGreaterThanOrEqual(3);
+    expect(json.attempt.coveragePct).toBe(0);
+  });
+
+  it("generates deterministic UUIDs for workspace seed phrases", () => {
+    const ws = "22222222-2222-4222-8222-222222222222";
+    const a = buildSeedPhrases(ws, "2026-12-25");
+    const b = buildSeedPhrases(ws, "2026-12-25");
+    const other = buildSeedPhrases("33333333-3333-4333-8333-333333333333", "2026-12-25");
+    expect(a.map((p) => p.id)).toEqual(b.map((p) => p.id));
+    expect(a[0].id).not.toEqual(other[0].id);
+    expect(a[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });

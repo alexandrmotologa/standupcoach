@@ -19,12 +19,13 @@ import {
   writeLocalDailySteps,
   writeLocalPhrases,
 } from "@/lib/local_store";
-import { calculateNextSm2, createInitialSm2State, formatUtcDate, isPhraseDue } from "@/lib/sm2";
+import { calculateNextSm2, createInitialSm2State, formatLocalDate, isPhraseDue } from "@/lib/sm2";
 import { computeStreakSummary } from "@/lib/streak";
 import type {
   AttemptRecord,
   DailyStepRecord,
   PhraseRecord,
+  RewriteEngine,
   Sm2Rating,
   StreakSummary,
 } from "@/lib/types";
@@ -33,6 +34,26 @@ export interface ToastMessage {
   id: string;
   tone: "success" | "info" | "error";
   text: string;
+}
+
+export interface SaveAttemptInput {
+  scenarioId: string;
+  scenarioTitle: string;
+  category: AttemptRecord["category"];
+  transcript: string;
+  durationSeconds: number | null;
+  wpm: number | null;
+  wordCount: number;
+  fillerCount: number;
+  fillerRate: number;
+  avgSentenceWords: number;
+  sentenceCount: number;
+  coveragePct: number;
+  overallScore: number;
+  matchedConcepts: string[];
+  missedConcepts: string[];
+  rewriteText: string;
+  rewriteEngine: RewriteEngine;
 }
 
 interface StudioContextValue {
@@ -44,11 +65,16 @@ interface StudioContextValue {
   dueCount: number;
   dailySteps: DailyStepRecord[];
   streak: StreakSummary;
-  saveAttempt: (attempt: Omit<AttemptRecord, "id" | "workspaceId" | "createdAt">) => Promise<void>;
+  saveAttempt: (attempt: SaveAttemptInput) => Promise<void>;
   addPhrase: (input: {
     phraseText: string;
     contextTag: string;
     sourceScenarioId?: string | null;
+  }) => Promise<boolean>;
+  updatePhrase: (input: {
+    id: string;
+    phraseText: string;
+    contextTag: string;
   }) => Promise<boolean>;
   reviewPhrase: (id: string, rating: Sm2Rating) => Promise<void>;
   deletePhrase: (id: string) => Promise<void>;
@@ -59,7 +85,7 @@ interface StudioContextValue {
     error?: string;
   }>;
   markDailyStep: (step: "shadow" | "voice" | "phrases") => Promise<void>;
-  resetWorkspaceData: () => void;
+  resetWorkspaceData: () => Promise<void>;
   pushToast: (text: string, tone?: ToastMessage["tone"]) => void;
 }
 
@@ -79,7 +105,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => [...prev.slice(-3), { id, tone, text }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3600);
+    }, 3800);
   }, []);
 
   useEffect(() => {
@@ -90,13 +116,10 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       setWorkspaceId(wsId);
 
-      // Hydrate immediately from localStorage for zero-latency startup
-      const localAttempts = readLocalAttempts();
-      const localPhrases = readLocalPhrases(wsId);
-      const localSteps = readLocalDailySteps();
-      setAttempts(localAttempts);
-      setPhrases(localPhrases);
-      setDailySteps(localSteps);
+      const localToday = formatLocalDate();
+      setAttempts(readLocalAttempts());
+      setPhrases(readLocalPhrases(wsId));
+      setDailySteps(readLocalDailySteps());
       setReady(true);
 
       try {
@@ -107,7 +130,12 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
         const [attRes, phrRes, stepRes] = await Promise.all([
           fetch(`/api/attempts?workspaceId=${encodeURIComponent(wsId)}`, { cache: "no-store" }),
-          fetch(`/api/phrases?workspaceId=${encodeURIComponent(wsId)}`, { cache: "no-store" }),
+          fetch(
+            `/api/phrases?workspaceId=${encodeURIComponent(wsId)}&todayDate=${encodeURIComponent(
+              localToday
+            )}`,
+            { cache: "no-store" }
+          ),
           fetch(`/api/steps?workspaceId=${encodeURIComponent(wsId)}`, { cache: "no-store" }),
         ]);
 
@@ -157,13 +185,13 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const markDailyStep = useCallback(
     async (step: "shadow" | "voice" | "phrases") => {
-      const today = formatUtcDate(new Date());
+      const today = formatLocalDate();
       const updated = upsertLocalDailyStep(today, step, true);
       setDailySteps(updated);
 
       if (storageMode === "supabase" && workspaceId) {
         try {
-          await fetch("/api/steps", {
+          const res = await fetch("/api/steps", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -173,37 +201,48 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
               done: true,
             }),
           });
+          if (!res.ok) {
+            pushToast("Daily streak saved locally, cloud sync failed.", "error");
+          }
         } catch {
-          // Local update already succeeded
+          pushToast("Daily streak saved locally, cloud sync unreachable.", "error");
         }
       }
     },
-    [storageMode, workspaceId]
+    [pushToast, storageMode, workspaceId]
   );
 
   const saveAttempt = useCallback(
-    async (input: Omit<AttemptRecord, "id" | "workspaceId" | "createdAt">) => {
-      const fallbackRecord: AttemptRecord = {
+    async (input: SaveAttemptInput) => {
+      let saved: AttemptRecord = {
         id: crypto.randomUUID(),
         workspaceId,
         createdAt: new Date().toISOString(),
         ...input,
       };
 
-      let saved = fallbackRecord;
       if (storageMode === "supabase" && workspaceId) {
         try {
           const res = await fetch("/api/attempts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ workspaceId, ...input }),
+            body: JSON.stringify({
+              workspaceId,
+              scenarioId: input.scenarioId,
+              transcript: input.transcript,
+              durationSeconds: input.durationSeconds,
+              rewriteText: input.rewriteText,
+              rewriteEngine: input.rewriteEngine,
+            }),
           });
-          if (res.ok) {
-            const json = (await res.json()) as { attempt: AttemptRecord };
+          if (!res.ok) {
+            pushToast("Attempt kept locally, could not sync to cloud.", "error");
+          } else {
+            const json = (await res.json()) as { attempt?: AttemptRecord };
             if (json.attempt) saved = json.attempt;
           }
         } catch {
-          // Persist locally below
+          pushToast("Attempt kept locally, cloud sync unreachable.", "error");
         }
       }
 
@@ -214,7 +253,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       });
       await markDailyStep("voice");
     },
-    [markDailyStep, storageMode, workspaceId]
+    [markDailyStep, pushToast, storageMode, workspaceId]
   );
 
   const addPhrase = useCallback(
@@ -233,7 +272,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      const today = formatUtcDate(new Date());
+      const today = formatLocalDate();
       let created: PhraseRecord = {
         id: crypto.randomUUID(),
         workspaceId,
@@ -255,14 +294,18 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
               phraseText: created.phraseText,
               contextTag: created.contextTag,
               sourceScenarioId: created.sourceScenarioId,
+              nextReviewDate: today,
             }),
           });
-          if (res.ok) {
-            const json = (await res.json()) as { phrase?: PhraseRecord };
-            if (json.phrase) created = json.phrase;
+          if (!res.ok) {
+            pushToast("Could not save phrase to cloud storage. Try again.", "error");
+            return false;
           }
+          const json = (await res.json()) as { phrase?: PhraseRecord };
+          if (json.phrase) created = json.phrase;
         } catch {
-          // Fall back to local state
+          pushToast("Cloud storage unreachable. Phrase was not saved.", "error");
+          return false;
         }
       }
 
@@ -278,67 +321,131 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     [markDailyStep, phrases, pushToast, storageMode, workspaceId]
   );
 
-  const reviewPhrase = useCallback(
-    async (id: string, rating: Sm2Rating) => {
-      const today = formatUtcDate(new Date());
-      const nowIso = new Date().toISOString();
-      let updatedPhrase: PhraseRecord | null = null;
+  const updatePhrase = useCallback(
+    async (input: { id: string; phraseText: string; contextTag: string }) => {
+      const cleanText = input.phraseText.trim();
+      const cleanTag = input.contextTag.trim().toLowerCase() || "general";
+      if (cleanText.length < 4) {
+        pushToast("Phrase must be at least 4 characters long.", "error");
+        return false;
+      }
+
+      const duplicate = phrases.some(
+        (p) => p.id !== input.id && p.phraseText.trim().toLowerCase() === cleanText.toLowerCase()
+      );
+      if (duplicate) {
+        pushToast("Another phrase with this exact text already exists.", "info");
+        return false;
+      }
+
+      if (storageMode === "supabase" && workspaceId) {
+        try {
+          const res = await fetch("/api/phrases", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              workspaceId,
+              id: input.id,
+              phraseText: cleanText,
+              contextTag: cleanTag,
+            }),
+          });
+          if (!res.ok) {
+            pushToast("Failed to update phrase in cloud storage.", "error");
+            return false;
+          }
+        } catch {
+          pushToast("Cloud storage unreachable. Update cancelled.", "error");
+          return false;
+        }
+      }
 
       setPhrases((prev) => {
-        const next = prev.map((item) => {
-          if (item.id !== id) return item;
-          const sm2 = calculateNextSm2(item, rating, today);
-          updatedPhrase = {
-            ...item,
-            ...sm2,
-            lastReviewedAt: nowIso,
-          };
-          return updatedPhrase;
-        });
+        const next = prev.map((item) =>
+          item.id === input.id
+            ? { ...item, phraseText: cleanText, contextTag: cleanTag }
+            : item
+        );
+        writeLocalPhrases(next);
+        return next;
+      });
+      pushToast("Phrase updated. SM-2 schedule preserved.", "success");
+      return true;
+    },
+    [phrases, pushToast, storageMode, workspaceId]
+  );
+
+  const reviewPhrase = useCallback(
+    async (id: string, rating: Sm2Rating) => {
+      const today = formatLocalDate();
+      const nowIso = new Date().toISOString();
+      const target = phrases.find((item) => item.id === id);
+      if (!target) return;
+
+      const sm2 = calculateNextSm2(target, rating, today);
+      const optimistic: PhraseRecord = {
+        ...target,
+        ...sm2,
+        lastReviewedAt: nowIso,
+      };
+
+      if (storageMode === "supabase" && workspaceId) {
+        try {
+          const res = await fetch("/api/phrases", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ workspaceId, id, rating, todayDate: today }),
+          });
+          if (!res.ok) {
+            pushToast("Could not sync review rating to cloud. Please try again.", "error");
+            return;
+          }
+        } catch {
+          pushToast("Cloud storage unreachable. Review rating was not saved.", "error");
+          return;
+        }
+      }
+
+      setPhrases((prev) => {
+        const next = prev.map((item) => (item.id === id ? optimistic : item));
         writeLocalPhrases(next);
         return next;
       });
 
-      if (storageMode === "supabase" && workspaceId) {
-        try {
-          await fetch("/api/phrases", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ workspaceId, id, rating }),
-          });
-        } catch {
-          // Local update already saved
-        }
-      }
-
       await markDailyStep("phrases");
-      if (updatedPhrase) {
-        const rec = updatedPhrase as PhraseRecord;
-        pushToast(`Scheduled next review in ${rec.intervalDays} day${rec.intervalDays === 1 ? "" : "s"}.`, "success");
-      }
+      pushToast(
+        `Scheduled next review in ${optimistic.intervalDays} day${
+          optimistic.intervalDays === 1 ? "" : "s"
+        }.`,
+        "success"
+      );
     },
-    [markDailyStep, pushToast, storageMode, workspaceId]
+    [markDailyStep, phrases, pushToast, storageMode, workspaceId]
   );
 
   const deletePhrase = useCallback(
     async (id: string) => {
+      if (storageMode === "supabase" && workspaceId) {
+        try {
+          const res = await fetch(
+            `/api/phrases?workspaceId=${encodeURIComponent(workspaceId)}&id=${encodeURIComponent(id)}`,
+            { method: "DELETE" }
+          );
+          if (!res.ok) {
+            pushToast("Could not remove phrase from cloud storage.", "error");
+            return;
+          }
+        } catch {
+          pushToast("Cloud storage unreachable. Phrase was not deleted.", "error");
+          return;
+        }
+      }
+
       setPhrases((prev) => {
         const next = prev.filter((item) => item.id !== id);
         writeLocalPhrases(next);
         return next;
       });
-
-      if (storageMode === "supabase" && workspaceId) {
-        try {
-          await fetch(
-            `/api/phrases?workspaceId=${encodeURIComponent(workspaceId)}&id=${encodeURIComponent(id)}`,
-            { method: "DELETE" }
-          );
-        } catch {
-          // Already removed locally
-        }
-      }
-
       pushToast("Removed phrase from your bank.", "info");
     },
     [pushToast, storageMode, workspaceId]
@@ -346,11 +453,17 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const importMarkdownPhrases = useCallback(
     async (markdown: string) => {
+      const today = formatLocalDate();
       try {
         const res = await fetch("/api/phrases", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ workspaceId, markdown }),
+          body: JSON.stringify({
+            workspaceId,
+            markdown,
+            existingTexts: phrases.map((p) => p.phraseText),
+            todayDate: today,
+          }),
         });
         const json = (await res.json()) as {
           imported?: PhraseRecord[];
@@ -359,18 +472,15 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
           error?: string;
         };
         if (!res.ok) {
-          return { added: 0, skippedDuplicates: 0, truncated: false, error: json.error ?? "Import failed." };
+          return {
+            added: 0,
+            skippedDuplicates: 0,
+            truncated: false,
+            error: json.error ?? "Import failed.",
+          };
         }
 
-        const existingKeys = new Set(phrases.map((p) => p.phraseText.trim().toLowerCase()));
-        const fresh = (json.imported ?? []).filter((item) => {
-          const key = item.phraseText.trim().toLowerCase();
-          if (existingKeys.has(key)) return false;
-          existingKeys.add(key);
-          return true;
-        });
-        const skippedLocal = (json.imported?.length ?? 0) - fresh.length;
-
+        const fresh = json.imported ?? [];
         if (fresh.length > 0) {
           setPhrases((prev) => {
             const next = [...fresh, ...prev];
@@ -382,27 +492,77 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
         return {
           added: fresh.length,
-          skippedDuplicates: (json.skippedDuplicates ?? 0) + skippedLocal,
+          skippedDuplicates: json.skippedDuplicates ?? 0,
           truncated: Boolean(json.truncated),
         };
       } catch {
-        return { added: 0, skippedDuplicates: 0, truncated: false, error: "Could not reach import endpoint." };
+        return {
+          added: 0,
+          skippedDuplicates: 0,
+          truncated: false,
+          error: "Could not reach import endpoint.",
+        };
       }
     },
     [markDailyStep, phrases, workspaceId]
   );
 
-  const resetWorkspaceData = useCallback(() => {
+  const resetWorkspaceData = useCallback(async () => {
+    const today = formatLocalDate();
+    if (storageMode === "supabase" && workspaceId) {
+      try {
+        const [attDel, phrDel, stepDel] = await Promise.all([
+          fetch(`/api/attempts?workspaceId=${encodeURIComponent(workspaceId)}&scope=all`, {
+            method: "DELETE",
+          }),
+          fetch(`/api/phrases?workspaceId=${encodeURIComponent(workspaceId)}&scope=all`, {
+            method: "DELETE",
+          }),
+          fetch(`/api/steps?workspaceId=${encodeURIComponent(workspaceId)}&scope=all`, {
+            method: "DELETE",
+          }),
+        ]);
+        if (!attDel.ok || !phrDel.ok || !stepDel.ok) {
+          pushToast("Could not reset cloud workspace completely. Try again.", "error");
+          return;
+        }
+      } catch {
+        pushToast("Cloud storage unreachable. Reset cancelled.", "error");
+        return;
+      }
+    }
+
     clearLocalWorkspaceData();
-    const freshPhrases = readLocalPhrases(workspaceId);
     setAttempts([]);
     setDailySteps([]);
+
+    if (storageMode === "supabase" && workspaceId) {
+      try {
+        const res = await fetch(
+          `/api/phrases?workspaceId=${encodeURIComponent(workspaceId)}&todayDate=${encodeURIComponent(
+            today
+          )}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const json = (await res.json()) as { phrases: PhraseRecord[] };
+          setPhrases(json.phrases);
+          writeLocalPhrases(json.phrases);
+          pushToast("Workspace history cleared and starter phrases restored.", "info");
+          return;
+        }
+      } catch {
+        // Fall through to local seed
+      }
+    }
+
+    const freshPhrases = readLocalPhrases(workspaceId);
     setPhrases(freshPhrases);
     pushToast("Local practice history reset. Starter phrases restored.", "info");
-  }, [pushToast, workspaceId]);
+  }, [pushToast, storageMode, workspaceId]);
 
   const dueCount = useMemo(() => {
-    const today = formatUtcDate(new Date());
+    const today = formatLocalDate();
     return phrases.filter((p) => isPhraseDue(p, today)).length;
   }, [phrases]);
 
@@ -420,6 +580,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       streak,
       saveAttempt,
       addPhrase,
+      updatePhrase,
       reviewPhrase,
       deletePhrase,
       importMarkdownPhrases,
@@ -438,6 +599,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       streak,
       saveAttempt,
       addPhrase,
+      updatePhrase,
       reviewPhrase,
       deletePhrase,
       importMarkdownPhrases,

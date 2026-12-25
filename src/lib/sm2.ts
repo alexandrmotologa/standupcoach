@@ -13,6 +13,13 @@ export interface Sm2State {
   nextReviewDate: string;
 }
 
+export function formatLocalDate(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function formatUtcDate(date: Date): string {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -38,7 +45,7 @@ export function diffUtcDays(fromDateStr: string, toDateStr: string): number {
 export function calculateNextSm2(
   current: Pick<Sm2State, "easeFactor" | "intervalDays" | "repetitions">,
   rating: Sm2Rating,
-  todayStr: string = formatUtcDate(new Date())
+  todayStr: string = formatLocalDate()
 ): Sm2State {
   const quality = RATING_QUALITY[rating];
   let repetitions = current.repetitions;
@@ -61,9 +68,9 @@ export function calculateNextSm2(
     const delta = 0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02);
     easeFactor = Math.max(1.3, Number((easeFactor + delta).toFixed(2)));
   } else {
-    // automatic (q = 5)
+    // automatic (q = 5): first review jumps straight to 4d so it clearly differentiates from stuck/okay
     if (repetitions === 0) {
-      intervalDays = 1;
+      intervalDays = 4;
     } else if (repetitions === 1) {
       intervalDays = 6;
     } else {
@@ -84,20 +91,20 @@ export function calculateNextSm2(
 
 export function isPhraseDue(
   phrase: Pick<PhraseRecord, "nextReviewDate">,
-  todayStr: string = formatUtcDate(new Date())
+  todayStr: string = formatLocalDate()
 ): boolean {
   return phrase.nextReviewDate <= todayStr;
 }
 
 export function getOverdueDays(
   phrase: Pick<PhraseRecord, "nextReviewDate">,
-  todayStr: string = formatUtcDate(new Date())
+  todayStr: string = formatLocalDate()
 ): number {
   const diff = diffUtcDays(phrase.nextReviewDate, todayStr);
   return Math.max(0, diff);
 }
 
-export function createInitialSm2State(todayStr: string = formatUtcDate(new Date())): Sm2State {
+export function createInitialSm2State(todayStr: string = formatLocalDate()): Sm2State {
   return {
     easeFactor: 2.5,
     intervalDays: 1,
