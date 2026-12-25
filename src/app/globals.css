@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: #FDFCFA;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F4F1EA;
+  --color-hairline: #E7E3DC;
+  --color-hairline-strong: #D6CFC3;
+  --color-ink: #1F1C18;
+  --color-ink-secondary: #5C554C;
+  --color-sage: #2F6F5E;
+  --color-sage-hover: #255A4C;
+  --color-sage-tint: #EEF5F2;
+  --color-sage-border: #C5DDD6;
+  --color-terracotta: #C2410C;
+  --color-terracotta-hover: #9A3412;
+  --color-terracotta-tint: #FFF4ED;
+  --color-terracotta-border: #F5C6AE;
+  --color-ochre: #92400E;
+  --color-ochre-accent: #D97706;
+  --color-ochre-tint: #FEF3C7;
+  --color-teal: #0F766E;
+  --color-teal-tint: #F0FDFA;
+  --color-teal-border: #B8E3DD;
+
+  --font-serif: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background-color: #FDFCFA;
+  color: #1F1C18;
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+::selection {
+  background-color: #DCECE6;
+  color: #1F1C18;
+}
+
+/* Focus rings matching the Calm Sage accent */
+*:focus-visible {
+  outline: 2px solid #2F6F5E;
+  outline-offset: 2px;
+}
+
+/* Subtle warm scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #D6CFC3 #FDFCFA;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #FDFCFA;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #D6CFC3;
+  border-radius: 999px;
+  border: 2px solid #FDFCFA;
+}
+
+.studio-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E7E3DC;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(31, 28, 24, 0.04), 0 10px 28px -18px rgba(31, 28, 24, 0.08);
+}
+
+.studio-inset {
+  background-color: #F4F1EA;
+  border: 1px solid #E7E3DC;
+  border-radius: 12px;
+}
+
+.nowrap-control {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes gentle-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(194, 65, 12, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(194, 65, 12, 0);
+  }
+}
+
+.recording-pulse {
+  animation: gentle-pulse 1.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording-pulse {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
